@@ -81,7 +81,37 @@ jobs:
               )
               bin_cargo.write_text(text)
 
-          # 2. concord/crates/mitm/Cargo.toml -> enable rquickjs bindgen on ios
+          # 2. concord/crates/tun/src/device/mod.rs -> ONLY create/build/wrap (do NOT enable queued/reactor)
+          tun_mod = pathlib.Path("concord/crates/tun/src/device/mod.rs")
+          if tun_mod.exists():
+              text = tun_mod.read_text()
+              text = (
+                  text.replace(
+                      '#[cfg(not(target_os = "android"))]',
+                      '#[cfg(not(any(target_os = "android", target_os = "ios")))]',
+                  )
+                  .replace(
+                      '#[cfg(target_os = "android")]\n    pub fn create',
+                      '#[cfg(any(target_os = "android", target_os = "ios"))]\n    pub fn create',
+                  )
+                  .replace(
+                      '#[cfg(target_os = "android")]\n        let (name, index)',
+                      '#[cfg(any(target_os = "android", target_os = "ios"))]\n        let (name, index)',
+                  )
+              )
+              tun_mod.write_text(text)
+
+          # 3. concord/crates/tun/src/options.rs -> match device_name cfg with build()
+          tun_opts = pathlib.Path("concord/crates/tun/src/options.rs")
+          if tun_opts.exists():
+              text = tun_opts.read_text()
+              text = text.replace(
+                  '#[cfg(not(target_os = "android"))]',
+                  '#[cfg(not(any(target_os = "android", target_os = "ios")))]',
+              )
+              tun_opts.write_text(text)
+
+          # 4. concord/crates/mitm/Cargo.toml -> enable rquickjs bindgen on ios
           mitm_cargo = pathlib.Path("concord/crates/mitm/Cargo.toml")
           if mitm_cargo.exists():
               text = mitm_cargo.read_text()
@@ -91,7 +121,7 @@ jobs:
               )
               mitm_cargo.write_text(text)
 
-          # 3. Vendor nix 0.31.3 to define SYSPROTO_CONTROL / UTUN_OPT_IFNAME on iOS
+          # 5. Vendor nix 0.31.3 to define SYSPROTO_CONTROL / UTUN_OPT_IFNAME on iOS
           subprocess.run(
               ["cargo", "fetch", "--manifest-path", "concord/Cargo.toml"],
               check=True,
