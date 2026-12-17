@@ -198,7 +198,20 @@ jobs:
           export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
           export IPHONEOS_DEPLOYMENT_TARGET=15.0
           flutter pub get
-          flutter build ios --release --no-codesign
+          flutter build ios --release --no-codesign || true
+          if [ ! -d "build/ios/iphoneos/Runner.app" ]; then
+            xcodebuild -workspace ios/Runner.xcworkspace \
+              -scheme Runner \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              CONFIGURATION_BUILD_DIR="$PWD/build/ios/iphoneos" \
+              build
+          fi
+          ls -la build/ios/iphoneos/Runner.app
 
       - name: Sign with ldid for TrollStore & Package IPA
         run: |
