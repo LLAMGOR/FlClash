@@ -47,6 +47,7 @@ jobs:
             cargo fetch
             NIX_SRC=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -maxdepth 2 -name "nix-0.31.*" | head -n 1)
             if [ -n "$NIX_SRC" ]; then
+              rm -rf vendor_nix
               cp -R "$NIX_SRC" vendor_nix
               python3 -c '
           import pathlib
@@ -57,8 +58,14 @@ jobs:
                   txt = txt.replace("libc::SYSPROTO_CONTROL", "(2 as libc::c_int)")
                   txt = txt.replace("libc::UTUN_OPT_IFNAME", "(2 as libc::c_int)")
                   p.write_text(txt)
+          cargo_toml = pathlib.Path("Cargo.toml")
+          ct = cargo_toml.read_text()
+          if "[patch.crates-io]" in ct:
+              ct = ct.replace("[patch.crates-io]", "[patch.crates-io]\nnix = { path = \"vendor_nix\" }", 1)
+          else:
+              ct += "\n[patch.crates-io]\nnix = { path = \"vendor_nix\" }\n"
+          cargo_toml.write_text(ct)
           '
-              printf '\n[patch.crates-io]\nnix = { path = "vendor_nix" }\n' >> Cargo.toml
             fi
 
             CORE_PKG=$(python3 -c '
