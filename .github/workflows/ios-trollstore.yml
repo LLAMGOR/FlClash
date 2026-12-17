@@ -88,8 +88,8 @@ jobs:
           )
           tun_dev = pathlib.Path("crates/tun/src/device/mod.rs")
           txt = tun_dev.read_text()
+          txt = txt.replace("#[cfg(not(target_os = \"android\"))]", "#[cfg(not(any(target_os = \"android\", target_os = \"ios\")))]")
           txt = txt.replace("#[cfg(target_os = \"android\")]\n    pub fn create", "#[cfg(any(target_os = \"android\", target_os = \"ios\"))]\n    pub fn create")
-          txt = txt.replace("#[cfg(not(target_os = \"android\"))]\n        let (name, index)", "#[cfg(not(any(target_os = \"android\", target_os = \"ios\")))]\n        let (name, index)")
           txt = txt.replace("#[cfg(target_os = \"android\")]\n        let (name, index)", "#[cfg(any(target_os = \"android\", target_os = \"ios\"))]\n        let (name, index)")
           tun_dev.write_text(txt)
           '
