@@ -137,15 +137,50 @@ jobs:
           cp ios_templates/PacketTunnel/ConcordBridge.h ios/PacketTunnel/ConcordBridge.h
           cp ios_templates/Entitlements/Runner.entitlements ios/Runner/Runner.entitlements
           cp ios_templates/Entitlements/PacketTunnel.entitlements ios/PacketTunnel/PacketTunnel.entitlements
+
+          cat << 'EOF' > ios/PacketTunnel/Info.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDevelopmentRegion</key>
+              <string>$(DEVELOPMENT_LANGUAGE)</string>
+              <key>CFBundleDisplayName</key>
+              <string>PacketTunnel</string>
+              <key>CFBundleExecutable</key>
+              <string>$(EXECUTABLE_NAME)</string>
+              <key>CFBundleIdentifier</key>
+              <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundleName</key>
+              <string>$(PRODUCT_NAME)</string>
+              <key>CFBundlePackageType</key>
+              <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+              <key>CFBundleShortVersionString</key>
+              <string>1.0</string>
+              <key>CFBundleVersion</key>
+              <string>1</string>
+              <key>NSExtension</key>
+              <dict>
+                  <key>NSExtensionPointIdentifier</key>
+                  <string>com.apple.networkextension.packet-tunnel</string>
+                  <key>NSExtensionPrincipalClass</key>
+                  <string>$(PRODUCT_MODULE_NAME).PacketTunnelProvider</string>
+              </dict>
+          </dict>
+          </plist>
+          EOF
+
           python3 -c '
           import pathlib
           rb = pathlib.Path("ios_templates/scripts/setup_ios_project.rb")
-          rb.write_text(
-              rb.read_text().replace(
-                  "config.build_settings['\''OTHER_LDFLAGS'\''] = ['\''$(inherited)'\'', '\''-lconcord'\'']",
-                  "config.build_settings['\''OTHER_LDFLAGS'\''] = ['\''$(inherited)'\'', '\''-lconcord'\'', '\''-lc++'\'', '\''-lresolv'\'', '\''-framework'\'', '\''Security'\'', '\''-framework'\'', '\''SystemConfiguration'\'', '\''-framework'\'', '\''CoreFoundation'\'']"
-              )
+          txt = rb.read_text()
+          txt = txt.replace(
+              "config.build_settings['\''OTHER_LDFLAGS'\''] = ['\''$(inherited)'\'', '\''-lconcord'\'']",
+              "config.build_settings['\''SWIFT_VERSION'\''] = '\''5.0'\''\n    config.build_settings['\''INFOPLIST_FILE'\''] = '\''PacketTunnel/Info.plist'\''\n    config.build_settings['\''OTHER_LDFLAGS'\''] = ['\''$(inherited)'\'', '\''-lconcord'\'', '\''-lc++'\'', '\''-lresolv'\'', '\''-framework'\'', '\''Security'\'', '\''-framework'\'', '\''SystemConfiguration'\'', '\''-framework'\'', '\''CoreFoundation'\'']"
           )
+          rb.write_text(txt)
           '
           ruby ios_templates/scripts/setup_ios_project.rb
 
