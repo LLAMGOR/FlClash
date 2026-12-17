@@ -45,13 +45,12 @@ jobs:
             cd concord
             rustup target add aarch64-apple-ios
 
-            # 1. Patch nix 0.31.x missing iOS utun constants
             cargo fetch
             NIX_SRC=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -maxdepth 2 -name "nix-0.31.*" | head -n 1)
             if [ -n "$NIX_SRC" ]; then
               rm -rf vendor_nix
               cp -R "$NIX_SRC" vendor_nix
-              python3 -c '
+              python3 - << 'PY'
           import pathlib
           lib_rs = pathlib.Path("vendor_nix/src/lib.rs")
           lib_rs.write_text(
@@ -69,31 +68,30 @@ jobs:
           cargo_toml = pathlib.Path("Cargo.toml")
           ct = cargo_toml.read_text()
           if "[patch.crates-io]" in ct:
-              ct = ct.replace("[patch.crates-io]", "[patch.crates-io]\nnix = { path = \"vendor_nix\" }", 1)
+              ct = ct.replace("[patch.crates-io]", '[patch.crates-io]\nnix = { path = "vendor_nix" }', 1)
           else:
-              ct += "\n[patch.crates-io]\nnix = { path = \"vendor_nix\" }\n"
+              ct += '\n[patch.crates-io]\nnix = { path = "vendor_nix" }\n'
           cargo_toml.write_text(ct)
-          '
+          PY
             fi
 
-            # 2. Build staticlib only on bins/android, rquickjs bindgen for iOS & iOS adopt_fd path
-            python3 -c '
+            python3 - << 'PY'
           import pathlib
           android_toml = pathlib.Path("bins/android/Cargo.toml")
           android_toml.write_text(
-              android_toml.read_text().replace("crate-type = [\"cdylib\", \"rlib\"]", "crate-type = [\"staticlib\", \"rlib\"]")
+              android_toml.read_text().replace('crate-type = ["cdylib", "rlib"]', 'crate-type = ["staticlib", "rlib"]')
           )
           mitm_toml = pathlib.Path("crates/mitm/Cargo.toml")
           mitm_toml.write_text(
-              mitm_toml.read_text().replace("target_os = \"android\"", "any(target_os = \"android\", target_os = \"ios\")")
+              mitm_toml.read_text().replace('target_os = "android"', 'any(target_os = "android", target_os = "ios")')
           )
           tun_dev = pathlib.Path("crates/tun/src/device/mod.rs")
           txt = tun_dev.read_text()
-          txt = txt.replace("#[cfg(not(target_os = \"android\"))]", "#[cfg(not(any(target_os = \"android\", target_os = \"ios\")))]")
-          txt = txt.replace("#[cfg(target_os = \"android\")]\n    pub fn create", "#[cfg(any(target_os = \"android\", target_os = \"ios\"))]\n    pub fn create")
-          txt = txt.replace("#[cfg(target_os = \"android\")]\n        let (name, index)", "#[cfg(any(target_os = \"android\", target_os = \"ios\"))]\n        let (name, index)")
+          txt = txt.replace('#[cfg(not(target_os = "android"))]', '#[cfg(not(any(target_os = "android", target_os = "ios")))]')
+          txt = txt.replace('#[cfg(target_os = "android")]\n    pub fn create', '#[cfg(any(target_os = "android", target_os = "ios"))]\n    pub fn create')
+          txt = txt.replace('#[cfg(target_os = "android")]\n        let (name, index)', '#[cfg(any(target_os = "android", target_os = "ios"))]\n        let (name, index)')
           tun_dev.write_text(txt)
-          '
+          PY
 
             export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
             export IPHONEOS_DEPLOYMENT_TARGET=15.0
@@ -106,7 +104,7 @@ jobs:
 
       - name: Patch Dart setup_hooks & rust_api for iOS
         run: |
-          python3 -c '
+          python3 - << 'PY'
           import pathlib
           pubspec = pathlib.Path("pubspec.yaml")
           pubspec.write_text(
@@ -114,8 +112,97 @@ jobs:
           )
           target_dart = pathlib.Path("plugins/setup/setup_hooks/lib/src/target.dart")
           target_dart.write_text(
-              target_dart.read_text().replace("OS.macOS => '\''$arch-apple-darwin'\'',", "OS.macOS => '\''$arch-apple-darwin'\'',\n    OS.iOS => '\''$arch-apple-ios'\'',")
+              target_dart.read_text().replace("OS.macOS => '$arch-apple-darwin',", "OS.macOS => '$arch-apple-darwin',\n    OS.iOS => '$arch-apple-ios',")
           )
           rust_api_toml = pathlib.Path("plugins/rust_api/rust/Cargo.toml")
           rust_api_toml.write_text(
-              rust_api_toml.read_text().replace("
+              rust_api_toml.read_text().replace('[target.\'cfg(target_os = "android")\'.dependencies]', '[target.\'cfg(any(target_os = "android", target_os = "ios"))\'.dependencies]')
+          )
+          PY
+
+      - name: Generate iOS platform scaffold if missing
+        run: |
+          if [ ! -d "ios" ]; then
+            flutter create --platforms=ios --org com.follow --project-name fl_clash .
+          fi
+
+      - name: Copy iOS templates & configure Xcode project
+        run: |
+          cp ios_templates/Runner/AppDelegate.swift ios/Runner/AppDelegate.swift
+          cp ios_templates/Runner/VpnChannelHandler.swift ios/Runner/VpnChannelHandler.swift
+          mkdir -p ios/PacketTunnel
+          cp ios_templates/PacketTunnel/PacketTunnelProvider.swift ios/PacketTunnel/PacketTunnelProvider.swift
+          cp ios_templates/PacketTunnel/ConcordBridge.h ios/PacketTunnel/ConcordBridge.h
+          cp ios_templates/Entitlements/Runner.entitlements ios/Runner/Runner.entitlements
+          cp ios_templates/Entitlements/PacketTunnel.entitlements ios/PacketTunnel/PacketTunnel.entitlements
+
+          cat << 'EOF' > ios/PacketTunnel/Info.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDevelopmentRegion</key>
+              <string>$(DEVELOPMENT_LANGUAGE)</string>
+              <key>CFBundleDisplayName</key>
+              <string>PacketTunnel</string>
+              <key>CFBundleExecutable</key>
+              <string>$(EXECUTABLE_NAME)</string>
+              <key>CFBundleIdentifier</key>
+              <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundleName</key>
+              <string>$(PRODUCT_NAME)</string>
+              <key>CFBundlePackageType</key>
+              <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+              <key>CFBundleShortVersionString</key>
+              <string>1.0</string>
+              <key>CFBundleVersion</key>
+              <string>1</string>
+              <key>NSExtension</key>
+              <dict>
+                  <key>NSExtensionPointIdentifier</key>
+                  <string>com.apple.networkextension.packet-tunnel</string>
+                  <key>NSExtensionPrincipalClass</key>
+                  <string>$(PRODUCT_MODULE_NAME).PacketTunnelProvider</string>
+              </dict>
+          </dict>
+          </plist>
+          EOF
+
+          python3 - << 'PY'
+          import pathlib
+          rb = pathlib.Path("ios_templates/scripts/setup_ios_project.rb")
+          txt = rb.read_text()
+          txt = txt.replace(
+              "config.build_settings['OTHER_LDFLAGS'] = ['$(inherited)', '-lconcord']",
+              "config.build_settings['PRODUCT_NAME'] = 'PacketTunnel'\n    config.build_settings['WRAPPER_EXTENSION'] = 'appex'\n    config.build_settings['SWIFT_VERSION'] = '5.0'\n    config.build_settings['INFOPLIST_FILE'] = 'PacketTunnel/Info.plist'\n    config.build_settings['OTHER_LDFLAGS'] = ['$(inherited)', '-lconcord', '-lc++', '-lresolv', '-framework', 'Security', '-framework', 'SystemConfiguration', '-framework', 'CoreFoundation']"
+          )
+          rb.write_text(txt)
+          PY
+          ruby ios_templates/scripts/setup_ios_project.rb
+
+      - name: Flutter pub get & build iOS (no-codesign)
+        run: |
+          export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          export IPHONEOS_DEPLOYMENT_TARGET=15.0
+          flutter pub get
+          flutter build ios --release --no-codesign
+
+      - name: Sign with ldid for TrollStore & Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+
+          if [ -d "Payload/Runner.app/PlugIns/PacketTunnel.appex" ]; then
+            ldid -Sios_templates/Entitlements/PacketTunnel.entitlements Payload/Runner.app/PlugIns/PacketTunnel.appex/PacketTunnel
+          fi
+          ldid -Sios_templates/Entitlements/Runner.entitlements Payload/Runner.app/Runner
+
+          zip -qr FlClash-iOS-TrollStore.ipa Payload
+
+      - name: Upload TrollStore IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlClash-iOS-TrollStore-ipa
+          path: FlClash-iOS-TrollStore.ipa
