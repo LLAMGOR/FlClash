@@ -44,7 +44,7 @@ jobs:
             cd concord
             rustup target add aarch64-apple-ios
 
-            # Fetch crates and patch nix 0.31.x missing iOS utun constants
+            # 1. Patch nix 0.31.x missing iOS utun constants
             cargo fetch
             NIX_SRC=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -maxdepth 2 -name "nix-0.31.*" | head -n 1)
             if [ -n "$NIX_SRC" ]; then
@@ -75,46 +75,40 @@ jobs:
           '
             fi
 
-            CORE_PKG=$(python3 -c '
-          import tomllib, glob
-          with open("Cargo.toml", "rb") as f:
-              ws = tomllib.load(f).get("workspace", {}).get("members", [])
-          pkgs = []
-          for pattern in ws:
-              for path in glob.glob(pattern + "/Cargo.toml"):
-                  with open(path, "rb") as pf:
-                      data = tomllib.load(pf)
-                  name = data.get("package", {}).get("name", "")
-                  crate_types = data.get("lib", {}).get("crate-type", [])
-                  if "staticlib" in crate_types or "cdylib" in crate_types or "ffi" in name or "capi" in name or "mobile" in name:
-                      pkgs.append(name)
-          print(pkgs[0] if pkgs else "concord-ffi")
-          ')
-            echo "Building Concord crate: $CORE_PKG"
-            cargo build --release --target aarch64-apple-ios -p "$CORE_PKG" --no-default-features
+            # 2. Enable staticlib on bins/android (concord-android exports full C ABI) & iOS adopt_fd path
+            python3 -c '
+          import pathlib
+          android_toml = pathlib.Path("bins/android/Cargo.toml")
+          android_toml.write_text(
+              android_toml.read_text().replace("crate-type = [\"cdylib\", \"rlib\"]", "crate-type = [\"cdylib\", \"staticlib\", \"rlib\"]")
+          )
+          tun_dev = pathlib.Path("crates/tun/src/device/mod.rs")
+          txt = tun_dev.read_text()
+          txt = txt.replace("#[cfg(target_os = \"android\")]\n    pub fn create", "#[cfg(any(target_os = \"android\", target_os = \"ios\"))]\n    pub fn create")
+          txt = txt.replace("#[cfg(not(target_os = \"android\"))]\n        let (name, index)", "#[cfg(not(any(target_os = \"android\", target_os = \"ios\")))]\n        let (name, index)")
+          txt = txt.replace("#[cfg(target_os = \"android\")]\n        let (name, index)", "#[cfg(any(target_os = \"android\", target_os = \"ios\"))]\n        let (name, index)")
+          tun_dev.write_text(txt)
+          '
 
-            # Normalize static library name to libconcord.a for Xcode linker
-            cd target/aarch64-apple-ios/release
-            ls -la
-            if [ ! -f "libconcord.a" ]; then
-              FIRST_LIB=$(ls libconcord*.a 2>/dev/null | head -n 1)
-              if [ -n "$FIRST_LIB" ]; then
-                cp "$FIRST_LIB" libconcord.a
-              fi
-            fi
+            cargo build --release --target aarch64-apple-ios -p concord-android
+            ls -la target/aarch64-apple-ios/release/libconcord.a
           else
             echo "::error::concord submodule is missing!"
             exit 1
           fi
 
-      - name: Disable desktop/android setup build hook for iOS
+      - name: Patch Dart setup_hooks & disable desktop/android core build hook
         run: |
           python3 -c '
           import pathlib
-          p = pathlib.Path("pubspec.yaml")
-          txt = p.read_text()
-          txt = txt.replace("setup:\n      build_assets: true", "setup:\n      build_assets: false")
-          p.write_text(txt)
+          pubspec = pathlib.Path("pubspec.yaml")
+          pubspec.write_text(
+              pubspec.read_text().replace("setup:\n      build_assets: true", "setup:\n      build_assets: false")
+          )
+          target_dart = pathlib.Path("plugins/setup/setup_hooks/lib/src/target.dart")
+          target_dart.write_text(
+              target_dart.read_text().replace("OS.macOS => '\''$arch-apple-darwin'\'',", "OS.macOS => '\''$arch-apple-darwin'\'',\n    OS.iOS => '\''$arch-apple-ios'\'',")
+          )
           '
 
       - name: Generate iOS platform scaffold if missing
@@ -132,6 +126,16 @@ jobs:
           cp ios_templates/PacketTunnel/ConcordBridge.h ios/PacketTunnel/ConcordBridge.h
           cp ios_templates/Entitlements/Runner.entitlements ios/Runner/Runner.entitlements
           cp ios_templates/Entitlements/PacketTunnel.entitlements ios/PacketTunnel/PacketTunnel.entitlements
+          python3 -c '
+          import pathlib
+          rb = pathlib.Path("ios_templates/scripts/setup_ios_project.rb")
+          rb.write_text(
+              rb.read_text().replace(
+                  "config.build_settings['\''OTHER_LDFLAGS'\''] = ['\''$(inherited)'\'', '\''-lconcord'\'']",
+                  "config.build_settings['\''OTHER_LDFLAGS'\''] = ['\''$(inherited)'\'', '\''-lconcord'\'', '\''-lc++'\'', '\''-lresolv'\'', '\''-framework'\'', '\''Security'\'', '\''-framework'\'', '\''SystemConfiguration'\'', '\''-framework'\'', '\''CoreFoundation'\'']"
+              )
+          )
+          '
           ruby ios_templates/scripts/setup_ios_project.rb
 
       - name: Flutter pub get & build iOS (no-codesign)
