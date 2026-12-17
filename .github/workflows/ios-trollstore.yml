@@ -32,6 +32,13 @@ jobs:
           toolchain: stable
           targets: aarch64-apple-ios
 
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            concord
+            plugins/rust_api/rust
+
       - name: Install ldid and xcodeproj gem
         run: |
           curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64 -o /usr/local/bin/ldid
@@ -175,8 +182,12 @@ jobs:
           rb = pathlib.Path("ios_templates/scripts/setup_ios_project.rb")
           txt = rb.read_text()
           txt = txt.replace(
+              "config.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'Runner/Runner.entitlements'",
+              "config.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'Runner/Runner.entitlements'\n  config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'\n  config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'\n  config.build_settings['CODE_SIGN_IDENTITY'] = ''"
+          )
+          txt = txt.replace(
               "config.build_settings['OTHER_LDFLAGS'] = ['$(inherited)', '-lconcord']",
-              "config.build_settings['PRODUCT_NAME'] = 'PacketTunnel'\n    config.build_settings['WRAPPER_EXTENSION'] = 'appex'\n    config.build_settings['SWIFT_VERSION'] = '5.0'\n    config.build_settings['INFOPLIST_FILE'] = 'PacketTunnel/Info.plist'\n    config.build_settings['OTHER_LDFLAGS'] = ['$(inherited)', '-lconcord', '-lc++', '-lresolv', '-framework', 'Security', '-framework', 'SystemConfiguration', '-framework', 'CoreFoundation']"
+              "config.build_settings['PRODUCT_NAME'] = 'PacketTunnel'\n    config.build_settings['WRAPPER_EXTENSION'] = 'appex'\n    config.build_settings['SWIFT_VERSION'] = '5.0'\n    config.build_settings['INFOPLIST_FILE'] = 'PacketTunnel/Info.plist'\n    config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'\n    config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'\n    config.build_settings['CODE_SIGN_IDENTITY'] = ''\n    config.build_settings['OTHER_LDFLAGS'] = ['$(inherited)', '-lconcord', '-lc++', '-lresolv', '-framework', 'Security', '-framework', 'SystemConfiguration', '-framework', 'CoreFoundation']"
           )
           rb.write_text(txt)
           PY
