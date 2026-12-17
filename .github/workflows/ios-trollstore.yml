@@ -25,9 +25,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Setup Rust for iOS
+      - - name: Setup Rust for iOS
         uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: stable
           targets: aarch64-apple-ios
 
       - name: Install ldid and xcodeproj gem
