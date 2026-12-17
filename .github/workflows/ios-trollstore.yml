@@ -35,7 +35,8 @@ jobs:
         run: |
           curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64 -o /usr/local/bin/ldid
           chmod +x /usr/local/bin/ldid
-          sudo gem install xcodeproj --no-document
+          gem install --user-install xcodeproj --no-document
+          echo "$(ruby -e 'puts Gem.user_dir')/bin" >> $GITHUB_PATH
 
       - name: Build Concord Rust Core (aarch64-apple-ios)
         run: |
@@ -53,9 +54,9 @@ jobs:
           import pathlib
           lib_rs = pathlib.Path("vendor_nix/src/lib.rs")
           lib_rs.write_text(
-              "pub(crate) const IOS_SYSPROTO_CONTROL: libc::c_int = 2;\n"
-              "pub(crate) const IOS_UTUN_OPT_IFNAME: libc::c_int = 2;\n"
-              + lib_rs.read_text()
+              lib_rs.read_text()
+              + "\n#[allow(missing_docs)]\npub(crate) const IOS_SYSPROTO_CONTROL: libc::c_int = 2;\n"
+              + "#[allow(missing_docs)]\npub(crate) const IOS_UTUN_OPT_IFNAME: libc::c_int = 2;\n"
           )
           for rel in ["src/sys/socket/sockopt.rs", "src/sys/socket/mod.rs"]:
               p = pathlib.Path("vendor_nix") / rel
@@ -91,11 +92,30 @@ jobs:
           ')
             echo "Building Concord crate: $CORE_PKG"
             cargo build --release --target aarch64-apple-ios -p "$CORE_PKG" --no-default-features
-            ls -la target/aarch64-apple-ios/release/
+
+            # Normalize static library name to libconcord.a for Xcode linker
+            cd target/aarch64-apple-ios/release
+            ls -la
+            if [ ! -f "libconcord.a" ]; then
+              FIRST_LIB=$(ls libconcord*.a 2>/dev/null | head -n 1)
+              if [ -n "$FIRST_LIB" ]; then
+                cp "$FIRST_LIB" libconcord.a
+              fi
+            fi
           else
             echo "::error::concord submodule is missing!"
             exit 1
           fi
+
+      - name: Disable desktop/android setup build hook for iOS
+        run: |
+          python3 -c '
+          import pathlib
+          p = pathlib.Path("pubspec.yaml")
+          txt = p.read_text()
+          txt = txt.replace("setup:\n      build_assets: true", "setup:\n      build_assets: false")
+          p.write_text(txt)
+          '
 
       - name: Generate iOS platform scaffold if missing
         run: |
