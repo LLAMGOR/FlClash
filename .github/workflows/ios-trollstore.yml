@@ -81,17 +81,7 @@ jobs:
               )
               bin_cargo.write_text(text)
 
-          # 2. concord/crates/tun/src/device/mod.rs -> route ios to android adopt_fd path
-          tun_mod = pathlib.Path("concord/crates/tun/src/device/mod.rs")
-          if tun_mod.exists():
-              text = tun_mod.read_text()
-              text = text.replace(
-                  'target_os = "android"',
-                  'any(target_os = "android", target_os = "ios")',
-              )
-              tun_mod.write_text(text)
-
-          # 3. concord/crates/mitm/Cargo.toml -> enable rquickjs bindgen on ios
+          # 2. concord/crates/mitm/Cargo.toml -> enable rquickjs bindgen on ios
           mitm_cargo = pathlib.Path("concord/crates/mitm/Cargo.toml")
           if mitm_cargo.exists():
               text = mitm_cargo.read_text()
@@ -101,7 +91,7 @@ jobs:
               )
               mitm_cargo.write_text(text)
 
-          # 4. Vendor nix 0.31.3 to define SYSPROTO_CONTROL / UTUN_OPT_IFNAME on iOS
+          # 3. Vendor nix 0.31.3 to define SYSPROTO_CONTROL / UTUN_OPT_IFNAME on iOS
           subprocess.run(
               ["cargo", "fetch", "--manifest-path", "concord/Cargo.toml"],
               check=True,
@@ -279,3 +269,95 @@ jobs:
               <string>6.0</string>
               <key>CFBundleName</key>
               <string>$(PRODUCT_NAME)</string>
+              <key>CFBundlePackageType</key>
+              <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+              <key>CFBundleShortVersionString</key>
+              <string>1.0</string>
+              <key>CFBundleVersion</key>
+              <string>1</string>
+              <key>NSExtension</key>
+              <dict>
+                  <key>NSExtensionPointIdentifier</key>
+                  <string>com.apple.networkextension.packet-tunnel</string>
+                  <key>NSExtensionPrincipalClass</key>
+                  <string>$(PRODUCT_MODULE_NAME).PacketTunnelProvider</string>
+              </dict>
+          </dict>
+          </plist>
+          PLIST
+
+          ruby ios_templates/scripts/setup_ios_project.rb
+
+          python3 - << 'PY'
+          import pathlib, re
+          pbx = pathlib.Path("ios/Runner.xcodeproj/project.pbxproj")
+          if pbx.exists():
+              text = pbx.read_text()
+              inject = (
+                  "DEVELOPMENT_TEAM = AAAAAAAAAA;\n"
+                  "\t\t\t\tCODE_SIGN_STYLE = Manual;\n"
+                  "\t\t\t\tCODE_SIGN_IDENTITY = \"\";\n"
+                  "\t\t\t\tCODE_SIGNING_ALLOWED = NO;\n"
+                  "\t\t\t\tCODE_SIGNING_REQUIRED = NO;\n"
+              )
+              if "DEVELOPMENT_TEAM = AAAAAAAAAA;" not in text:
+                  text = re.sub(
+                      r'(PRODUCT_BUNDLE_IDENTIFIER = [^;]+;)',
+                      lambda m: m.group(1) + "\n\t\t\t\t" + inject,
+                      text,
+                  )
+              if "PacketTunnel/Info.plist" not in text:
+                  text = text.replace(
+                      'PRODUCT_NAME = PacketTunnel;',
+                      'PRODUCT_NAME = PacketTunnel;\n'
+                      '\t\t\t\tWRAPPER_EXTENSION = appex;\n'
+                      '\t\t\t\tSWIFT_VERSION = 5.0;\n'
+                      '\t\t\t\tINFOPLIST_FILE = PacketTunnel/Info.plist;\n'
+                      '\t\t\t\tOTHER_LDFLAGS = "$(inherited) -lc++ -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation";',
+                  )
+              text = re.sub(
+                  r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;',
+                  'IPHONEOS_DEPLOYMENT_TARGET = 15.0;',
+                  text,
+              )
+              pbx.write_text(text)
+          PY
+
+      - name: Flutter pub get & build iOS (no-codesign)
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+        run: |
+          export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          flutter pub get
+          flutter build ios --release --no-codesign
+
+      - name: Sign with ldid for TrollStore & Package IPA
+        run: |
+          APP_PATH=$(find build/ios -maxdepth 3 -name "Runner.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::Runner.app not found!"
+            exit 1
+          fi
+          echo "Found Runner.app at: $APP_PATH"
+
+          rm -rf Payload FlClash-iOS-TrollStore.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/Runner.app
+
+          EXEC_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" Payload/Runner.app/Info.plist)
+          echo "Runner executable: $EXEC_NAME"
+          ls -la Payload/Runner.app
+
+          if [ -d "Payload/Runner.app/PlugIns/PacketTunnel.appex" ]; then
+            TUN_EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" Payload/Runner.app/PlugIns/PacketTunnel.appex/Info.plist)
+            ldid -Sios_templates/Entitlements/PacketTunnel.entitlements "Payload/Runner.app/PlugIns/PacketTunnel.appex/$TUN_EXEC"
+          fi
+          ldid -Sios_templates/Entitlements/Runner.entitlements "Payload/Runner.app/$EXEC_NAME"
+
+          zip -qr FlClash-iOS-TrollStore.ipa Payload
+
+      - name: Upload TrollStore IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlClash-iOS-TrollStore-ipa
+          path: FlClash-iOS-TrollStore.ipa
