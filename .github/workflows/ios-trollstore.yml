@@ -183,11 +183,11 @@ jobs:
           txt = rb.read_text()
           txt = txt.replace(
               "config.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'Runner/Runner.entitlements'",
-              "config.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'Runner/Runner.entitlements'\n  config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'\n  config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'\n  config.build_settings['CODE_SIGN_IDENTITY'] = ''"
+              "config.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'Runner/Runner.entitlements'\n  config.build_settings['DEVELOPMENT_TEAM'] = 'AAAAAAAAAA'\n  config.build_settings['CODE_SIGN_STYLE'] = 'Manual'\n  config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'\n  config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'\n  config.build_settings['CODE_SIGN_IDENTITY'] = ''"
           )
           txt = txt.replace(
               "config.build_settings['OTHER_LDFLAGS'] = ['$(inherited)', '-lconcord']",
-              "config.build_settings['PRODUCT_NAME'] = 'PacketTunnel'\n    config.build_settings['WRAPPER_EXTENSION'] = 'appex'\n    config.build_settings['SWIFT_VERSION'] = '5.0'\n    config.build_settings['INFOPLIST_FILE'] = 'PacketTunnel/Info.plist'\n    config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'\n    config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'\n    config.build_settings['CODE_SIGN_IDENTITY'] = ''\n    config.build_settings['OTHER_LDFLAGS'] = ['$(inherited)', '-lconcord', '-lc++', '-lresolv', '-framework', 'Security', '-framework', 'SystemConfiguration', '-framework', 'CoreFoundation']"
+              "config.build_settings['PRODUCT_NAME'] = 'PacketTunnel'\n    config.build_settings['WRAPPER_EXTENSION'] = 'appex'\n    config.build_settings['SWIFT_VERSION'] = '5.0'\n    config.build_settings['INFOPLIST_FILE'] = 'PacketTunnel/Info.plist'\n    config.build_settings['DEVELOPMENT_TEAM'] = 'AAAAAAAAAA'\n    config.build_settings['CODE_SIGN_STYLE'] = 'Manual'\n    config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'\n    config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'\n    config.build_settings['CODE_SIGN_IDENTITY'] = ''\n    config.build_settings['OTHER_LDFLAGS'] = ['$(inherited)', '-lconcord', '-lc++', '-lresolv', '-framework', 'Security', '-framework', 'SystemConfiguration', '-framework', 'CoreFoundation']"
           )
           rb.write_text(txt)
           PY
@@ -198,16 +198,13 @@ jobs:
           export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
           export IPHONEOS_DEPLOYMENT_TARGET=15.0
           flutter pub get
-          flutter build ios --release --no-codesign || true
-          APP_PATH=$(find build/ios -maxdepth 3 -name "Runner.app" | head -n 1)
-          echo "Found Runner.app at: $APP_PATH"
-          test -n "$APP_PATH"
+          flutter build ios --release --no-codesign
+          ls -la build/ios/iphoneos/Runner.app
 
       - name: Sign with ldid for TrollStore & Package IPA
         run: |
-          APP_PATH=$(find build/ios -maxdepth 3 -name "Runner.app" | head -n 1)
           mkdir -p Payload
-          cp -R "$APP_PATH" Payload/Runner.app
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
           ls -la Payload/Runner.app
 
           if [ -d "Payload/Runner.app/PlugIns/PacketTunnel.appex" ]; then
