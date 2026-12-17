@@ -42,7 +42,27 @@ jobs:
           if [ -f concord/Cargo.toml ]; then
             cd concord
             rustup target add aarch64-apple-ios
-            cargo build --release --target aarch64-apple-ios
+            echo "=== Concord workspace members ==="
+            cat Cargo.toml
+            # Find the C-ABI / mobile crate (exclude desktop/xtask/fuzz)
+            CORE_PKG=$(python3 -c '
+          import tomllib, glob
+          with open("Cargo.toml", "rb") as f:
+              ws = tomllib.load(f).get("workspace", {}).get("members", [])
+          pkgs = []
+          for pattern in ws:
+              for path in glob.glob(pattern + "/Cargo.toml"):
+                  with open(path, "rb") as pf:
+                      data = tomllib.load(pf)
+                  name = data.get("package", {}).get("name", "")
+                  crate_types = data.get("lib", {}).get("crate-type", [])
+                  if "staticlib" in crate_types or "cdylib" in crate_types or "ffi" in name or "capi" in name or "mobile" in name:
+                      pkgs.append(name)
+          print(pkgs[0] if pkgs else "concord-ffi")
+          ')
+            echo "Building Concord crate: $CORE_PKG"
+            cargo build --release --target aarch64-apple-ios -p "$CORE_PKG" --no-default-features
+            ls -la target/aarch64-apple-ios/release/
           else
             echo "::error::concord submodule is missing!"
             exit 1
