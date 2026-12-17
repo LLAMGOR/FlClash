@@ -51,12 +51,18 @@ jobs:
               cp -R "$NIX_SRC" vendor_nix
               python3 -c '
           import pathlib
+          lib_rs = pathlib.Path("vendor_nix/src/lib.rs")
+          lib_rs.write_text(
+              "pub(crate) const IOS_SYSPROTO_CONTROL: libc::c_int = 2;\n"
+              "pub(crate) const IOS_UTUN_OPT_IFNAME: libc::c_int = 2;\n"
+              + lib_rs.read_text()
+          )
           for rel in ["src/sys/socket/sockopt.rs", "src/sys/socket/mod.rs"]:
               p = pathlib.Path("vendor_nix") / rel
               if p.exists():
                   txt = p.read_text()
-                  txt = txt.replace("libc::SYSPROTO_CONTROL", "(2 as libc::c_int)")
-                  txt = txt.replace("libc::UTUN_OPT_IFNAME", "(2 as libc::c_int)")
+                  txt = txt.replace("libc::SYSPROTO_CONTROL", "crate::IOS_SYSPROTO_CONTROL")
+                  txt = txt.replace("libc::UTUN_OPT_IFNAME", "crate::IOS_UTUN_OPT_IFNAME")
                   p.write_text(txt)
           cargo_toml = pathlib.Path("Cargo.toml")
           ct = cargo_toml.read_text()
