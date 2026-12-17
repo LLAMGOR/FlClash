@@ -199,24 +199,15 @@ jobs:
           export IPHONEOS_DEPLOYMENT_TARGET=15.0
           flutter pub get
           flutter build ios --release --no-codesign || true
-          if [ ! -d "build/ios/iphoneos/Runner.app" ]; then
-            xcodebuild -workspace ios/Runner.xcworkspace \
-              -scheme Runner \
-              -configuration Release \
-              -sdk iphoneos \
-              -destination 'generic/platform=iOS' \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              CONFIGURATION_BUILD_DIR="$PWD/build/ios/iphoneos" \
-              build
-          fi
-          ls -la build/ios/iphoneos/Runner.app
+          APP_PATH=$(find build/ios -maxdepth 3 -name "Runner.app" | head -n 1)
+          echo "Found Runner.app at: $APP_PATH"
+          test -n "$APP_PATH"
 
       - name: Sign with ldid for TrollStore & Package IPA
         run: |
+          APP_PATH=$(find build/ios -maxdepth 3 -name "Runner.app" | head -n 1)
           mkdir -p Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          cp -R "$APP_PATH" Payload/Runner.app
 
           if [ -d "Payload/Runner.app/PlugIns/PacketTunnel.appex" ]; then
             ldid -Sios_templates/Entitlements/PacketTunnel.entitlements Payload/Runner.app/PlugIns/PacketTunnel.appex/PacketTunnel
