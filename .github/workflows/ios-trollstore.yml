@@ -41,6 +41,7 @@ jobs:
         run: |
           if [ -f concord/Cargo.toml ]; then
             cd concord
+            rustup target add aarch64-apple-ios
             cargo build --release --target aarch64-apple-ios
           else
             echo "::error::concord submodule is missing!"
