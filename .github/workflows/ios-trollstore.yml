@@ -42,9 +42,25 @@ jobs:
           if [ -f concord/Cargo.toml ]; then
             cd concord
             rustup target add aarch64-apple-ios
-            echo "=== Concord workspace members ==="
-            cat Cargo.toml
-            # Find the C-ABI / mobile crate (exclude desktop/xtask/fuzz)
+
+            # Fetch crates and patch nix 0.31.x missing iOS utun constants
+            cargo fetch
+            NIX_SRC=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -maxdepth 2 -name "nix-0.31.*" | head -n 1)
+            if [ -n "$NIX_SRC" ]; then
+              cp -R "$NIX_SRC" vendor_nix
+              python3 -c '
+          import pathlib
+          for rel in ["src/sys/socket/sockopt.rs", "src/sys/socket/mod.rs"]:
+              p = pathlib.Path("vendor_nix") / rel
+              if p.exists():
+                  txt = p.read_text()
+                  txt = txt.replace("libc::SYSPROTO_CONTROL", "(2 as libc::c_int)")
+                  txt = txt.replace("libc::UTUN_OPT_IFNAME", "(2 as libc::c_int)")
+                  p.write_text(txt)
+          '
+              printf '\n[patch.crates-io]\nnix = { path = "vendor_nix" }\n' >> Cargo.toml
+            fi
+
             CORE_PKG=$(python3 -c '
           import tomllib, glob
           with open("Cargo.toml", "rb") as f:
