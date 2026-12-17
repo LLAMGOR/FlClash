@@ -8,6 +8,7 @@ env:
   APP_GROUP_ID: 'group.com.follow.clash'
   BUNDLE_ID: 'com.follow.clash'
   TUNNEL_BUNDLE_ID: 'com.follow.clash.PacketTunnel'
+  IPHONEOS_DEPLOYMENT_TARGET: '15.0'
 
 jobs:
   build-ios-trollstore:
@@ -75,12 +76,12 @@ jobs:
           '
             fi
 
-            # 2. Enable staticlib on bins/android, rquickjs bindgen for iOS & iOS adopt_fd path
+            # 2. Build staticlib only on bins/android, rquickjs bindgen for iOS & iOS adopt_fd path
             python3 -c '
           import pathlib
           android_toml = pathlib.Path("bins/android/Cargo.toml")
           android_toml.write_text(
-              android_toml.read_text().replace("crate-type = [\"cdylib\", \"rlib\"]", "crate-type = [\"cdylib\", \"staticlib\", \"rlib\"]")
+              android_toml.read_text().replace("crate-type = [\"cdylib\", \"rlib\"]", "crate-type = [\"staticlib\", \"rlib\"]")
           )
           mitm_toml = pathlib.Path("crates/mitm/Cargo.toml")
           mitm_toml.write_text(
@@ -95,6 +96,7 @@ jobs:
           '
 
             export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+            export IPHONEOS_DEPLOYMENT_TARGET=15.0
             cargo build --release --target aarch64-apple-ios -p concord-android
             ls -la target/aarch64-apple-ios/release/libconcord.a
           else
@@ -150,6 +152,7 @@ jobs:
       - name: Flutter pub get & build iOS (no-codesign)
         run: |
           export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          export IPHONEOS_DEPLOYMENT_TARGET=15.0
           flutter pub get
           flutter build ios --release --no-codesign
 
